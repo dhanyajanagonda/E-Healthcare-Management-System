@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plans – E-Healthcare Admin</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="../js/theme.js"></script>
+</head>
+<body data-root="../" data-role="ADMIN">
+  <div id="navbar"></div>
+  <main class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h3 class="fw-bold mb-0">Subscription plans</h3>
+      <button class="btn btn-eh" id="addBtn"><i class="bi bi-plus-lg me-1"></i>Create plan</button>
+    </div>
+    <div class="card p-2"><div class="table-responsive" id="table" data-skeleton="table"></div></div>
+  </main>
+
+  <div class="modal fade" id="planModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
+    <form id="form" novalidate>
+      <div class="modal-header"><h5 class="modal-title" id="modalTitle">Create plan</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body"><div class="row g-3">
+        <div class="col-12"><label class="form-label">Plan name *</label><input id="name" class="form-control" required></div>
+        <div class="col-md-4"><label class="form-label">Price (₹) *</label><input type="number" min="0" id="price" class="form-control" required></div>
+        <div class="col-md-4"><label class="form-label">Validity (days) *</label><input type="number" min="1" id="validityDays" class="form-control" required></div>
+        <div class="col-md-4"><label class="form-label">Consultations *</label><input type="number" min="1" id="consultationLimit" class="form-control" required></div>
+        <div class="col-12"><label class="form-label">Description</label><textarea id="description" class="form-control" rows="2"></textarea></div>
+      </div></div>
+      <div class="modal-footer"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button><button class="btn btn-eh" id="saveBtn" type="submit">Save</button></div>
+    </form>
+  </div></div></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/mock.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/common.js"></script>
+  <script>
+    const FIELDS = ['name', 'price', 'validityDays', 'consultationLimit', 'description'];
+    let all = [], editId = null, modal = null;
+
+    function render() {
+      const host = document.getElementById('table');
+      if (!all.length) { host.innerHTML = emptyState('tags', 'No plans yet. Create one.'); return; }
+      host.innerHTML = `<table class="table table-hover mb-0"><thead><tr><th>#</th><th>Name</th><th>Price</th><th>Validity</th><th>Consultations</th><th>Status</th><th></th></tr></thead><tbody>` + all.map(p => `<tr>
+        <td>${p.id}</td><td><strong>${esc(p.name)}</strong><div class="small text-muted">${esc(p.description)}</div></td>
+        <td>₹${esc(p.price)}</td><td>${esc(p.validityDays)} days</td><td>${esc(p.consultationLimit)}</td><td>${badge(p.active ? 'ACTIVE' : 'INACTIVE')}</td>
+        <td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-primary" data-edit="${p.id}"><i class="bi bi-pencil"></i> Edit</button>
+          <button class="btn btn-sm btn-outline-${p.active ? 'warning' : 'success'}" data-toggle="${p.id}">${p.active ? 'Deactivate' : 'Activate'}</button></td></tr>`).join('') + '</tbody></table>';
+      host.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openModal(Number(b.dataset.edit)));
+      host.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => toggle(Number(b.dataset.toggle)));
+    }
+    function openModal(id) {
+      editId = id || null;
+      const p = id ? all.find(x => x.id === id) : {};
+      document.getElementById('modalTitle').textContent = id ? 'Update plan' : 'Create plan';
+      FIELDS.forEach(k => document.getElementById(k).value = p[k] == null ? '' : p[k]);
+      modal.show();
+    }
+    document.getElementById('form').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const body = {};
+      FIELDS.forEach(k => body[k] = document.getElementById(k).value.trim());
+      if (!body.name) return toast('Plan name is required', 'warning');
+      if (body.price === '' || Number(body.price) < 0) return toast('Enter a valid price', 'warning');
+      if (!(Number(body.validityDays) >= 1)) return toast('Validity must be at least 1 day', 'warning');
+      if (!(Number(body.consultationLimit) >= 1)) return toast('Consultations must be at least 1', 'warning');
+      ['price', 'validityDays', 'consultationLimit'].forEach(k => body[k] = Number(body[k]));
+      const btn = document.getElementById('saveBtn');
+      busy(btn, true, 'Saving...');
+      try {
+        if (editId) await api('PUT', '/admin/plans/' + editId, body); else await api('POST', '/admin/plans', body);
+        toast(editId ? 'Plan updated' : 'Plan created');
+        modal.hide(); await load();
+      } catch (e) { toast(e.message, 'error'); }
+      busy(btn, false);
+    });
+    async function toggle(id) {
+      const p = all.find(x => x.id === id);
+      await run(async () => { await api('PUT', `/admin/plans/${id}/status`, { active: !p.active }); toast(p.active ? 'Plan deactivated' : 'Plan activated'); await load(); });
+    }
+    async function load() { all = await api('GET', '/admin/plans'); render(); }
+    document.getElementById('addBtn').addEventListener('click', () => openModal(null));
+    modal = new bootstrap.Modal(document.getElementById('planModal'));
+    if (GUARD_OK) run(load);
+  </script>
+</body>
+</html>

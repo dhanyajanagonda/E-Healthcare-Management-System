@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Appointments – E-Healthcare Admin</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="../js/theme.js"></script>
+</head>
+<body data-root="../" data-role="ADMIN">
+  <div id="navbar"></div>
+  <main class="container py-4">
+    <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+      <h3 class="fw-bold mb-0">All appointments</h3>
+      <button class="btn btn-outline-eh" id="csvBtn"><i class="bi bi-download me-1"></i>Export CSV</button>
+    </div>
+    <div class="card p-3 mb-3"><div class="row g-2">
+      <div class="col-md-4"><select id="fStatus" class="form-select"><option value="">All statuses</option><option>BOOKED</option><option>CONFIRMED</option><option>COMPLETED</option><option>CANCELLED</option></select></div>
+      <div class="col-md-4"><input type="date" id="fDate" class="form-control"></div>
+      <div class="col-md-4"><input id="fText" class="form-control" placeholder="Search patient or doctor"></div>
+    </div></div>
+    <div class="card p-2"><div class="table-responsive" id="table" data-skeleton="table"></div></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/mock.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/common.js"></script>
+  <script>
+    let all = [];
+    const st = { sort: 'when', dir: -1, page: 1 };
+    const G = { id: a => a.id, patient: a => a.patientName || '', doctor: a => a.doctorName || '', when: a => a.date + ' ' + a.startTime, status: a => a.status };
+
+    function actions(a) {
+      const b = [];
+      if (a.status === 'BOOKED') b.push(['CONFIRMED', 'info', 'Confirm']);
+      if (a.status === 'BOOKED' || a.status === 'CONFIRMED') { b.push(['COMPLETED', 'success', 'Complete']); b.push(['CANCELLED', 'danger', 'Cancel']); }
+      return b.map(x => `<button class="btn btn-sm btn-outline-${x[1]} me-1" data-id="${a.id}" data-status="${x[0]}">${x[2]}</button>`).join('') || '<span class="text-muted small">-</span>';
+    }
+
+    function filtered() {
+      const s = document.getElementById('fStatus').value, d = document.getElementById('fDate').value, t = document.getElementById('fText').value.toLowerCase();
+      return all.filter(a => (!s || a.status === s) && (!d || a.date === d) && (!t || ((a.patientName || '') + ' ' + (a.doctorName || '')).toLowerCase().includes(t)));
+    }
+
+    function render() {
+      const rows = sortRows(filtered(), st, G);
+      const host = document.getElementById('table');
+      if (!rows.length) { host.innerHTML = emptyState('calendar-x', 'No appointments found.'); return; }
+      const page = pageSlice(rows, st);
+      host.innerHTML = `<table class="table table-hover mb-0"><thead><tr>${sortTh('#', 'id', st)}${sortTh('Patient', 'patient', st)}${sortTh('Doctor', 'doctor', st)}${sortTh('Date &amp; time', 'when', st)}${sortTh('Status', 'status', st)}<th>Actions</th></tr></thead><tbody>` + page.map(a => `<tr>
+        <td>${a.id}</td><td><strong>${esc(a.patientName)}</strong><div class="small text-body-secondary">${esc(a.patientPhone)}</div></td>
+        <td>${esc(a.doctorName)}<div class="small text-body-secondary">${esc(a.specialization)}</div></td>
+        <td>${fmtDate(a.date)}<div class="small text-body-secondary">${fmtTime(a.startTime)} – ${fmtTime(a.endTime)}</div></td>
+        <td>${badge(a.status)}</td><td class="text-nowrap">${actions(a)}</td></tr>`).join('') + '</tbody></table>' + pagerHtml(rows.length, st);
+      bindTable(host, st, render);
+      host.querySelectorAll('[data-status]').forEach(b => b.onclick = () => change(Number(b.dataset.id), b.dataset.status, b));
+    }
+
+    async function change(id, status, btn) {
+      if (status === 'CANCELLED' && !(await confirmBox('Cancel this appointment? The consultation is returned to the patient.', { title: 'Cancel appointment', okText: 'Yes, cancel it', icon: 'calendar-x' }))) return;
+      busy(btn, true, '...');
+      try { await api('PUT', `/admin/appointments/${id}/status`, { status }); toast('Status updated to ' + status); await load(); }
+      catch (e) { toast(e.message, 'error'); busy(btn, false); }
+    }
+    async function load() { all = await api('GET', '/admin/appointments'); render(); }
+
+    ['fStatus', 'fDate', 'fText'].forEach(id => document.getElementById(id).addEventListener('input', () => { st.page = 1; render(); }));
+    document.getElementById('csvBtn').addEventListener('click', () => {
+      const rows = sortRows(filtered(), st, G);
+      if (!rows.length) return toast('Nothing to export', 'warning');
+      downloadCSV('appointments.csv', ['ID', 'Patient', 'Patient phone', 'Doctor', 'Specialization', 'Date', 'Start', 'End', 'Status', 'Reason'],
+        rows.map(a => [a.id, a.patientName, a.patientPhone, a.doctorName, a.specialization, a.date, a.startTime, a.endTime, a.status, a.reason]));
+    });
+    if (GUARD_OK) run(load);
+  </script>
+</body>
+</html>

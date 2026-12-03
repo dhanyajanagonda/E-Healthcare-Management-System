@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find Doctors – E-Healthcare</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="../js/theme.js"></script>
+</head>
+<body data-root="../" data-role="PATIENT">
+  <div id="navbar"></div>
+  <main class="container py-4">
+    <h3 class="fw-bold mb-3">Find a doctor</h3>
+    <div class="card p-3 mb-3">
+      <form class="row g-2" id="filter">
+        <div class="col-md-3"><select id="spec" class="form-select"><option value="">All specializations</option></select></div>
+        <div class="col-md-3"><input id="name" class="form-control" placeholder="Search by doctor name"></div>
+        <div class="col-md-3">
+          <select id="sort" class="form-select">
+            <option value="">Sort: Recommended</option>
+            <option value="exp">Most experienced</option>
+            <option value="feeAsc">Fee: low to high</option>
+            <option value="feeDesc">Fee: high to low</option>
+            <option value="slots">Most slots available</option>
+          </select>
+        </div>
+        <div class="col-8 col-md-2 d-grid"><button class="btn btn-eh" type="submit"><i class="bi bi-search me-1"></i>Search</button></div>
+        <div class="col-4 col-md-1 d-grid"><button class="btn btn-outline-danger" type="button" id="favBtn" title="Show favorites only"><i class="bi bi-heart"></i></button></div>
+      </form>
+    </div>
+    <p class="small text-body-secondary mb-3" id="count"></p>
+    <div class="row g-4" id="list" data-skeleton="cards"></div>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/mock.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/common.js"></script>
+  <script>
+    let docs = [], favOnly = false;
+
+    function render() {
+      let rows = docs.slice();
+      if (favOnly) rows = rows.filter(d => isFav(d.id));
+      const sort = document.getElementById('sort').value;
+      if (sort === 'exp') rows.sort((a, b) => b.experienceYears - a.experienceYears);
+      else if (sort === 'feeAsc') rows.sort((a, b) => a.consultationFee - b.consultationFee);
+      else if (sort === 'feeDesc') rows.sort((a, b) => b.consultationFee - a.consultationFee);
+      else if (sort === 'slots') rows.sort((a, b) => b.availableSlots - a.availableSlots);
+      document.getElementById('count').textContent = rows.length + ' doctor(s) found' + (favOnly ? ' in your favorites' : '');
+      const host = document.getElementById('list');
+      if (!rows.length) {
+        host.innerHTML = `<div class="col-12">${emptyState(favOnly ? 'heart' : 'person-x', favOnly ? 'No favorite doctors yet. Tap the heart on a doctor to save them here.' : 'No doctors found for your search.')}</div>`;
+        return;
+      }
+      host.innerHTML = rows.map(d => {
+        const fav = isFav(d.id);
+        return `<div class="col-md-6 col-lg-4"><div class="card card-hover h-100 p-3 position-relative">
+          <button class="fav-btn position-absolute top-0 end-0 m-2 ${fav ? 'on' : ''}" data-fav="${d.id}" title="${fav ? 'Remove from favorites' : 'Save to favorites'}"><i class="bi bi-heart${fav ? '-fill' : ''}"></i></button>
+          <div class="d-flex gap-3 mb-2">
+            <div class="avatar">${esc(initials(d.name))}</div>
+            <div><h6 class="mb-0 pe-4">${esc(d.name)}</h6><span class="badge text-bg-info">${esc(d.specialization)}</span>
+              <div class="small text-body-secondary mt-1">${esc(d.qualification)}</div></div>
+          </div>
+          <div class="small mb-2"><i class="bi bi-briefcase text-eh me-1"></i>${esc(d.experienceYears)} yrs experience</div>
+          <div class="small mb-2"><i class="bi bi-currency-rupee text-eh"></i>Fee ₹${esc(d.consultationFee)} (covered by your plan)</div>
+          <div class="small mb-3">${d.availableSlots > 0 ? `<span class="text-success"><i class="bi bi-check-circle me-1"></i>${d.availableSlots} slots available</span>` : '<span class="text-danger"><i class="bi bi-x-circle me-1"></i>No slots available</span>'}</div>
+          <a class="btn btn-eh mt-auto" href="doctor-detail.html?id=${d.id}">View details &amp; book</a>
+        </div></div>`;
+      }).join('');
+      host.querySelectorAll('[data-fav]').forEach(b => b.onclick = () => {
+        const on = toggleFav(b.dataset.fav);
+        toast(on ? 'Added to favorites' : 'Removed from favorites');
+        render();
+      });
+    }
+
+    async function load() {
+      const qs = new URLSearchParams();
+      const spec = document.getElementById('spec').value, name = document.getElementById('name').value.trim();
+      if (spec) qs.set('specialization', spec);
+      if (name) qs.set('name', name);
+      docs = await api('GET', '/doctors' + (qs.toString() ? '?' + qs : ''));
+      render();
+    }
+
+    async function init() {
+      const specs = await api('GET', '/specializations');
+      const sel = document.getElementById('spec');
+      specs.forEach(s => sel.insertAdjacentHTML('beforeend', `<option>${esc(s)}</option>`));
+      const pre = new URLSearchParams(location.search).get('spec');
+      if (pre) sel.value = pre;
+      document.getElementById('filter').addEventListener('submit', e => { e.preventDefault(); run(load); });
+      sel.addEventListener('change', () => run(load));
+      document.getElementById('sort').addEventListener('change', render);
+      document.getElementById('favBtn').addEventListener('click', e => {
+        favOnly = !favOnly;
+        e.currentTarget.classList.toggle('btn-danger', favOnly);
+        e.currentTarget.classList.toggle('btn-outline-danger', !favOnly);
+        e.currentTarget.innerHTML = `<i class="bi bi-heart${favOnly ? '-fill' : ''}"></i>`;
+        render();
+      });
+      await load();
+    }
+    if (GUARD_OK) run(init);
+  </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+package com.ehealthcare.repository;
+
+import com.ehealthcare.entity.Appointment;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+
+public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
+
+    List<Appointment> findByPatientId(Long patientId);
+
+    List<Appointment> findByDoctorId(Long doctorId);
+
+    boolean existsByPatientIdOrDoctorId(Long patientId, Long doctorId);
+}

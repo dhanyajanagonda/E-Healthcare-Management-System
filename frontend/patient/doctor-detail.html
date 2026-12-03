@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Doctor Details – E-Healthcare</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="../js/theme.js"></script>
+</head>
+<body data-root="../" data-role="PATIENT">
+  <div id="navbar"></div>
+  <main class="container py-4">
+    <a href="doctors.html" class="small"><i class="bi bi-arrow-left me-1"></i>Back to doctors</a>
+    <div id="subWarn" class="mt-3"></div>
+    <div class="row g-4 mt-1">
+      <div class="col-lg-4"><div class="card p-4" id="doctor"><div class="empty">Loading...</div></div></div>
+      <div class="col-lg-8">
+        <div class="card p-4">
+          <h5 class="mb-3">Choose a date</h5>
+          <div class="d-flex flex-wrap gap-2 mb-4" id="dates"></div>
+          <h5 class="mb-3">Available slots</h5>
+          <div id="slots"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Booking modal -->
+  <div class="modal fade" id="bookModal" tabindex="-1"><div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+    <div class="modal-header"><h5 class="modal-title" id="bookTitle">Confirm appointment</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-body">
+      <div id="bookSummary" class="mb-3"></div>
+      <div id="reasonWrap">
+        <label class="form-label">Reason for visit (optional)</label>
+        <textarea id="reason" class="form-control" rows="3" maxlength="300" placeholder="Describe your symptoms or concern"></textarea>
+        <div class="form-text">This will use 1 consultation from your subscription.</div>
+      </div>
+      <div id="reschedNote" class="small text-body-secondary d-none">Your consultation count stays the same. Your old slot will be released.</div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-light" data-bs-dismiss="modal">Close</button><button class="btn btn-eh" id="confirmBtn">Confirm booking</button></div>
+  </div></div></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/mock.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/common.js"></script>
+  <script>
+    const doctorId = new URLSearchParams(location.search).get('id');
+    const rescheduleId = new URLSearchParams(location.search).get('reschedule');
+    let resAppt = null;
+    let doctor = null, selDate = todayStr(), selSlot = null, modal = null;
+
+    function renderDates() {
+      const host = document.getElementById('dates');
+      host.innerHTML = '';
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(); d.setDate(d.getDate() + i);
+        const s = dateStr(d);
+        const el = document.createElement('div');
+        el.className = 'date-pill' + (s === selDate ? ' active' : '');
+        el.innerHTML = `<small>${d.toLocaleDateString('en-IN', { weekday: 'short' })}</small><strong>${d.getDate()}</strong><small>${d.toLocaleDateString('en-IN', { month: 'short' })}</small>`;
+        el.onclick = () => { selDate = s; renderDates(); run(loadSlots); };
+        host.appendChild(el);
+      }
+    }
+
+    async function loadSlots() {
+      const host = document.getElementById('slots');
+      host.innerHTML = '<div class="empty">Loading slots...</div>';
+      const slots = await api('GET', `/doctors/${doctorId}/slots?date=${selDate}`);
+      if (!slots.length) { host.innerHTML = emptyState('calendar-x', doctor.onLeave ? 'This doctor is currently on leave.' : 'No slots on ' + fmtDate(selDate) + '. Try another date.'); return; }
+      host.innerHTML = '<div class="d-flex flex-wrap gap-2">' + slots.map(s => s.booked
+        ? `<button class="btn btn-outline-secondary slot-btn" disabled>${fmtTime(s.startTime)}<br><small>Booked</small></button>`
+        : `<button class="btn btn-outline-eh slot-btn" data-id="${s.id}">${fmtTime(s.startTime)}<br><small>to ${fmtTime(s.endTime)}</small></button>`).join('') + '</div>';
+      host.querySelectorAll('[data-id]').forEach(b => b.onclick = () => openBooking(slots.find(s => s.id === Number(b.dataset.id))));
+    }
+
+    function openBooking(slot) {
+      selSlot = slot;
+      document.getElementById('reason').value = '';
+      document.getElementById('reasonWrap').classList.toggle('d-none', !!rescheduleId);
+      document.getElementById('reschedNote').classList.toggle('d-none', !rescheduleId);
+      document.getElementById('bookTitle').textContent = rescheduleId ? 'Confirm new time' : 'Confirm appointment';
+      document.getElementById('bookSummary').innerHTML = `
+        <div><strong>${esc(doctor.name)}</strong> <span class="text-muted">· ${esc(doctor.specialization)}</span></div>
+        <div class="mt-1"><i class="bi bi-calendar3 text-eh me-1"></i>${fmtDate(slot.date)}</div>
+        <div><i class="bi bi-clock text-eh me-1"></i>${fmtTime(slot.startTime)} – ${fmtTime(slot.endTime)}</div>`;
+      modal.show();
+    }
+
+    document.getElementById('confirmBtn').addEventListener('click', async () => {
+      const btn = document.getElementById('confirmBtn');
+      busy(btn, true, 'Booking...');
+      try {
+        if (rescheduleId) await api('PUT', `/patient/appointments/${rescheduleId}/reschedule`, { slotId: selSlot.id });
+        else await api('POST', '/patient/appointments', { slotId: selSlot.id, reason: document.getElementById('reason').value.trim() });
+        modal.hide();
+        toast(rescheduleId ? 'Appointment rescheduled!' : 'Appointment booked successfully!');
+        setTimeout(() => location.href = 'appointments.html', 1200);
+      } catch (e) { toast(e.message, 'error'); modal.hide(); run(loadSlots); }
+      busy(btn, false);
+    });
+
+    function setupFav() {
+      const b = document.getElementById('favBtn');
+      const paint = () => { const on = isFav(doctorId); b.classList.toggle('on', on); b.innerHTML = `<i class="bi bi-heart${on ? '-fill' : ''}"></i>`; };
+      b.onclick = () => { const on = toggleFav(doctorId); toast(on ? 'Added to favorites' : 'Removed from favorites'); paint(); };
+      paint();
+    }
+
+    async function init() {
+      if (!doctorId) { location.href = 'doctors.html'; return; }
+      modal = new bootstrap.Modal(document.getElementById('bookModal'));
+      const [d, sub] = await Promise.all([api('GET', '/doctors/' + doctorId), api('GET', '/patient/subscription')]);
+      doctor = d;
+      document.getElementById('doctor').innerHTML = `
+        <div class="text-end"><button class="fav-btn" id="favBtn" title="Save to favorites"><i class="bi bi-heart"></i></button></div>
+        <div class="text-center"><div class="avatar avatar-lg mx-auto mb-3">${esc(initials(d.name))}</div>
+          <h5 class="mb-1">${esc(d.name)}</h5><span class="badge text-bg-info">${esc(d.specialization)}</span></div>
+        <hr>
+        <p class="small mb-2"><i class="bi bi-mortarboard text-eh me-2"></i>${esc(d.qualification)}</p>
+        <p class="small mb-2"><i class="bi bi-briefcase text-eh me-2"></i>${esc(d.experienceYears)} years experience</p>
+        <p class="small mb-2"><i class="bi bi-currency-rupee text-eh me-2"></i>Consultation fee ₹${esc(d.consultationFee)}</p>
+        <p class="small mb-2"><i class="bi bi-geo-alt text-eh me-2"></i>${esc(d.clinicAddress)}</p>
+        <p class="small text-muted mb-0">${esc(d.bio)}</p>`;
+      setupFav();
+      const ok = sub && sub.status === 'ACTIVE' && sub.remaining > 0;
+      if (rescheduleId) {
+        const apps = await api('GET', '/patient/appointments');
+        resAppt = apps.find(x => x.id === Number(rescheduleId));
+        document.getElementById('subWarn').innerHTML = resAppt ? `<div class="alert alert-info mb-0"><i class="bi bi-arrow-repeat me-1"></i>Rescheduling your appointment currently on <strong>${fmtDate(resAppt.date)}, ${fmtTime(resAppt.startTime)}</strong>. Pick a new slot below. <a href="appointments.html" class="alert-link">Cancel</a></div>` : '';
+      } else if (!ok) document.getElementById('subWarn').innerHTML = `<div class="alert alert-warning mb-0"><i class="bi bi-exclamation-triangle me-1"></i>You need an active subscription with consultations remaining to book. <a href="subscription.html" class="alert-link">Activate a plan</a></div>`;
+      renderDates();
+      await loadSlots();
+    }
+    if (GUARD_OK) run(init);
+  </script>
+</body>
+</html>

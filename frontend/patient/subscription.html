@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subscription – E-Healthcare</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="../css/style.css" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+  <script src="../js/theme.js"></script>
+</head>
+<body data-root="../" data-role="PATIENT">
+  <div id="navbar"></div>
+  <main class="container py-4">
+    <h3 class="fw-bold mb-3">My subscription</h3>
+    <div id="subAlert"></div>
+    <div id="current" class="mb-5" data-skeleton="card"></div>
+
+    <h4 class="fw-bold mb-3">Available plans</h4>
+    <div class="row g-4" id="plans" data-skeleton="cards"></div>
+    <p class="text-muted small mt-3"><i class="bi bi-shield-check me-1"></i>No payment is taken. The plan is activated instantly for demonstration.</p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="../js/config.js"></script>
+  <script src="../js/mock.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../js/common.js"></script>
+  <script>
+    let sub = null;
+    const canActivate = () => !(sub && sub.status === 'ACTIVE' && sub.remaining > 0);
+
+    function renderCurrent() {
+      const host = document.getElementById('current');
+      document.getElementById('subAlert').innerHTML = subAlertHtml(sub, false);
+      if (!sub) { host.innerHTML = `<div class="card p-4">${emptyState('credit-card', 'You have no subscription yet. Choose a plan below to get started.')}</div>`; return; }
+      const used = sub.totalConsultations - sub.remaining;
+      const pct = sub.totalConsultations ? Math.round(used / sub.totalConsultations * 100) : 0;
+      const daysLeft = Math.max(0, Math.ceil((new Date(sub.endDate + 'T23:59:59') - new Date()) / 86400000));
+      host.innerHTML = `<div class="card p-4"><div class="row g-3 align-items-center">
+        <div class="col-md-4"><div class="text-muted small">Plan</div><div class="fs-4 fw-bold">${esc(sub.planName)}</div>${badge(sub.status)}</div>
+        <div class="col-md-4"><div class="text-muted small">Validity</div><div>${fmtDate(sub.startDate)} →</div><div class="fw-semibold">${fmtDate(sub.endDate)}</div>
+          ${sub.status === 'ACTIVE' ? `<div class="small text-muted">${daysLeft} day(s) left</div>` : ''}</div>
+        <div class="col-md-4"><div class="text-muted small">Consultations remaining</div><div class="fs-4 fw-bold">${sub.remaining} <span class="fs-6 text-muted">/ ${sub.totalConsultations}</span></div>
+          <div class="progress" style="height:8px"><div class="progress-bar bg-success" style="width:${pct}%"></div></div><div class="small text-muted mt-1">${used} used</div></div>
+      </div></div>`;
+    }
+
+    async function activate(planId, btn) {
+      if (!(await confirmBox('Activate this plan now? Your subscription will start immediately. No payment is taken.', { title: 'Activate plan', okText: 'Activate', danger: false, icon: 'credit-card-2-front' }))) return;
+      busy(btn, true, 'Activating...');
+      try { sub = await api('POST', '/patient/subscription', { planId }); toast('Subscription activated!'); renderCurrent(); await renderPlans(); }
+      catch (e) { toast(e.message, 'error'); busy(btn, false); }
+    }
+
+    let plans = [];
+    function renderPlansHtml() {
+      const host = document.getElementById('plans');
+      if (!plans.length) { host.innerHTML = `<div class="col-12">${emptyState('tags', 'No plans available right now.')}</div>`; return; }
+      const sorted = sortPlans(plans), best = bestPlanId(sorted);
+      host.innerHTML = sorted.map((p, i) => planCard(p, i, best,
+        `<button class="btn btn-eh mt-auto" data-plan="${p.id}" ${canActivate() ? '' : 'disabled'}>${canActivate() ? 'Activate Plan' : 'Current plan in use'}</button>`)).join('');
+      host.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => activate(Number(b.dataset.plan), b));
+    }
+    async function renderPlans() { plans = await api('GET', '/plans'); renderPlansHtml(); }
+
+    async function init() { sub = await api('GET', '/patient/subscription'); renderCurrent(); await renderPlans(); }
+    if (GUARD_OK) run(init);
+  </script>
+</body>
+</html>
