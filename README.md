@@ -7,6 +7,39 @@ A web-based healthcare management system designed to simplify the interaction be
 The E-Healthcare Management System is developed to provide an organized platform for managing healthcare services online. Patients can search for doctors, view their availability, subscribe to consultation plans, and book appointments.
 
 Doctors can manage their profiles, create availability slots, and handle appointments. Administrators can manage patients, doctors, subscription plans, and appointments.
+📸 Application Screenshots
+
+Login Page
+
+"Login Page" (screenshots/login-page.png)
+
+Patient Dashboard
+
+"Patient Dashboard" (screenshots/patient-dashboard.png)
+
+Doctor Dashboard
+
+"Doctor Dashboard" (screenshots/doctor-dashboard.png)
+
+Admin Dashboard
+
+"Admin Dashboard" (screenshots/admin-dashboard.png)
+
+Find Doctors
+
+"Find Doctors" (screenshots/find-doctors.png)
+
+Appointment Booking
+
+"Appointment Booking" (screenshots/appointment-booking.png)
+
+Appointment Confirmation
+
+"Appointment Confirmation" (screenshots/appointment-confirmation.png)
+
+Appointment Tracking
+
+"Appointment Tracking" (screenshots/appointment-tracking.png)
 
 ## Features
 
